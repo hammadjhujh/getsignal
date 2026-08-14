@@ -1,0 +1,238 @@
+// Competitive Intelligence Platform — data model
+//
+// Pipeline:  Source -> Snapshot (raw capture) -> Change (diff between snapshots)
+//            -> Insight (AI analysis of a change) -> Report (AI synthesis over insights)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// A tenant. Holds the team's own business context, which is injected into
+/// every AI prompt so insights are framed against *this* business rather than
+/// in the abstract.
+model Workspace {
+  id          String   @id @default(cuid())
+  name        String   @default("My Workspace")
+  ourCompany  String?
+  ourProduct  String?
+  industry    String?
+  /// Free-form description of goals, positioning, target customers.
+  context     String?
+  /// Billing tier — see PLANS in src/lib/plans.ts for the limits each implies.
+  plan        String   @default("free")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       User[]
+  competitors Competitor[]
+  reports     Report[]
+  runs        MonitorRun[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  /// scrypt hash, stored as "salt:derivedKey" hex.
+  passwordHash String
+  /// "owner" for the person who created the workspace, otherwise "member".
+  role         String   @default("owner")
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+
+  sessions Session[]
+
+  @@index([workspaceId])
+}
+
+model Session {
+  /// The cookie value itself: a 32-byte random token, stored hashed.
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Competitor {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  domain      String
+  description String?
+  /// Comma-separated tags, e.g. "direct,enterprise"
+  tags        String   @default("")
+  priority    Int      @default(2) // 1 = watchlist, 2 = normal, 3 = key threat
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sources   Source[]
+  snapshots Snapshot[]
+  changes   Change[]
+  insights  Insight[]
+  reports   Report[]
+
+  /// A domain is tracked at most once per workspace, but two workspaces may
+  /// each track the same competitor independently.
+  @@unique([workspaceId, domain])
+  @@index([workspaceId, archived])
+}
+
+/// A single monitored surface belonging to a competitor.
+model Source {
+  id           String   @id @default(cuid())
+  competitorId String
+  competitor   Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  /// One of the SourceKind values in src/lib/kinds.ts
+  kind        String
+  label       String
+  url         String
+  enabled     Boolean   @default(true)
+  /// Minutes between checks.
+  intervalMin Int       @default(1440)
+
+  lastCheckedAt DateTime?
+  lastStatus    String?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+
+  snapshots Snapshot[]
+  changes   Change[]
+
+  @@unique([competitorId, url])
+  @@index([enabled, lastCheckedAt])
+}
+
+/// An immutable capture of a source at a point in time.
+model Snapshot {
+  id           String   @id @default(cuid())
+  sourceId     String
+  source       Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  competitorId String
+  competitor   Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  fetchedAt   DateTime @default(now())
+  httpStatus  Int?
+  title       String?
+  /// Normalized, boilerplate-stripped text used for diffing.
+  text        String
+  /// Hash of `text` — identical hash means nothing changed.
+  contentHash String
+  /// JSON: extracted signals (prices, headings, links, job titles, ...)
+  signals     String?
+  byteSize    Int      @default(0)
+
+  changesFrom Change[] @relation("fromSnapshot")
+  changesTo   Change[] @relation("toSnapshot")
+
+  @@index([sourceId, fetchedAt])
+  @@index([competitorId, fetchedAt])
+}
+
+/// A detected difference between two consecutive snapshots of a source.
+model Change {
+  id           String   @id @default(cuid())
+  sourceId     String
+  source       Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  competitorId String
+  competitor   Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  fromSnapshotId String?
+  fromSnapshot   Snapshot? @relation("fromSnapshot", fields: [fromSnapshotId], references: [id])
+  toSnapshotId   String
+  toSnapshot     Snapshot  @relation("toSnapshot", fields: [toSnapshotId], references: [id], onDelete: Cascade)
+
+  detectedAt   DateTime @default(now())
+  /// "baseline" for the first capture, otherwise "update"
+  changeType   String   @default("update")
+  addedText    String   @default("")
+  removedText  String   @default("")
+  addedCount   Int      @default(0)
+  removedCount Int      @default(0)
+  /// 0..1 — how similar the two snapshots are overall.
+  similarity   Float    @default(0)
+  analyzed     Boolean  @default(false)
+
+  insights Insight[]
+
+  @@index([competitorId, detectedAt])
+  @@index([analyzed])
+}
+
+/// AI interpretation of a change: what happened, why it matters, what to do.
+model Insight {
+  id           String   @id @default(cuid())
+  competitorId String
+  competitor   Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+  changeId     String?
+  change       Change?  @relation(fields: [changeId], references: [id], onDelete: Cascade)
+
+  /// One of the InsightCategory values in src/lib/kinds.ts
+  category     String
+  headline     String
+  summary      String
+  /// Why this matters for the user's business.
+  impact       String
+  /// Suggested response.
+  recommendation String
+  /// 1 (noise) .. 5 (urgent strategic move)
+  significance Int      @default(2)
+  confidence   Float    @default(0.5)
+  /// JSON array of verbatim quotes from the diff backing the claim.
+  evidence     String   @default("[]")
+  /// User triage
+  status       String   @default("new") // new | acknowledged | dismissed
+  createdAt    DateTime @default(now())
+
+  @@index([competitorId, createdAt])
+  @@index([significance, createdAt])
+  @@index([status])
+}
+
+/// A generated narrative report over a window of insights.
+model Report {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  competitorId String?
+  competitor   Competitor? @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  /// "competitor" | "landscape"
+  scope       String
+  title       String
+  markdown    String
+  periodStart DateTime
+  periodEnd   DateTime
+  model       String?
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
+}
+
+/// Audit trail for monitoring sweeps.
+model MonitorRun {
+  id            String    @id @default(cuid())
+  workspaceId   String?
+  workspace     Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  trigger       String    @default("manual") // manual | cron
+  sourcesChecked Int      @default(0)
+  changesFound   Int      @default(0)
+  insightsCreated Int     @default(0)
+  errors        Int       @default(0)
+  log           String    @default("[]")
+}

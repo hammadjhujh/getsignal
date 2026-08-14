@@ -1,26 +1,215 @@
 @import "tailwindcss";
 
+/* Brutalist console, same visual language as halpot.
+   Committed single look — no prefers-color-scheme swap. Everything is painted
+   explicitly: hard edges, zero radius, offset shadows, oversized numerals.
+   The accent is cyan rather than acid: this console is about signal, and the
+   severity ramp already owns green→amber→orange→red. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #0a0a0a;
+  --surface: #131313;
+  --surface-2: #1b1b1b;
+  --line: #2c2c2a;
+  --edge: #f2f2ea;
+  --fg: #f2f2ea;
+  --muted: #8e8e84;
+  --signal: #2ee5ff;
+  --pass: #22e07a;
+  --block: #ff3b30;
+  --skip: #ffb020;
+  --fill: #8b5cff;
+
+  /* Significance ramp, 1 (noise) → 5 (critical). */
+  --sev-1: #8e8e84;
+  --sev-2: #22e07a;
+  --sev-3: #ffb020;
+  --sev-4: #ff7a1a;
+  --sev-5: #ff3b30;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-foreground: var(--fg);
+  --color-muted: var(--muted);
+  --color-signal: var(--signal);
+  --color-pass: var(--pass);
+  --color-block: var(--block);
+  --color-skip: var(--skip);
+  --color-fill: var(--fill);
+  --font-display: var(--font-archivo-black);
+  --font-sans: var(--font-space-grotesk);
+  --font-mono: var(--font-jetbrains-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  border-radius: 0 !important;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Faint grid, so flat black panels sit on something rather than nothing. */
+.gridwash {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: -1px -1px;
+  opacity: 0.28;
+}
+
+.display {
+  font-family: var(--font-archivo-black), ui-sans-serif, sans-serif;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The core brutalist move: 2px edge + a solid offset shadow, no blur. */
+.slab {
+  border: 2px solid var(--line);
+  background: var(--surface);
+}
+
+.slab-hard {
+  border: 3px solid var(--edge);
+  box-shadow: 8px 8px 0 var(--signal);
+}
+
+.slab-alarm {
+  border: 3px solid var(--block);
+  box-shadow: 8px 8px 0 var(--block);
+}
+
+.rule {
+  height: 2px;
+  background: var(--edge);
+}
+
+::selection {
+  background: var(--signal);
+  color: #0a0a0a;
+}
+
+/* Focus has to be loud in a design with no soft affordances. */
+:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* `.card` is an alias for `.slab` so page markup reads either way. */
+  .card {
+    border: 2px solid var(--line);
+    background: var(--surface);
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 border-2 border-line bg-surface-2
+           px-3.5 py-2 text-xs leading-none text-foreground transition-colors
+           hover:border-edge hover:bg-surface
+           disabled:cursor-not-allowed disabled:opacity-40;
+    font-family: var(--font-archivo-black), ui-sans-serif, sans-serif;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+  }
+
+  .btn-primary {
+    @apply border-edge bg-signal text-[#0a0a0a] hover:border-edge hover:bg-[#7ceeff];
+  }
+
+  .btn-ghost {
+    @apply border-transparent bg-transparent text-muted hover:border-line hover:bg-transparent hover:text-foreground;
+  }
+
+  .btn-sm {
+    @apply px-2 py-1 text-[10px];
+  }
+
+  .input {
+    @apply w-full border-2 border-line bg-surface-2 px-3 py-2 text-sm text-foreground
+           placeholder:text-muted focus:border-signal focus:outline-none;
+  }
+
+  .label {
+    @apply mb-1.5 block font-mono text-[10px] uppercase tracking-[0.14em] text-muted;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 border-2 border-line px-1.5 py-[1px]
+           font-mono text-[10px] font-bold uppercase leading-[1.4] tracking-[0.08em] text-muted;
+  }
+
+  .th {
+    @apply px-4 py-2.5 text-left font-mono text-[10px] uppercase tracking-[0.12em] text-muted;
+  }
+
+  .td {
+    @apply px-4 py-3 align-top text-sm;
+  }
+}
+
+/* Markdown reports — same slab logic applied to prose. */
+.prose-report {
+  @apply text-[15px] leading-relaxed text-foreground;
+}
+.prose-report h2 {
+  @apply mt-9 mb-3 border-b-2 border-edge pb-2 text-xl leading-none first:mt-0;
+  font-family: var(--font-archivo-black), ui-sans-serif, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+.prose-report h3 {
+  @apply mt-6 mb-2 text-sm leading-none text-foreground;
+  font-family: var(--font-archivo-black), ui-sans-serif, sans-serif;
+  text-transform: uppercase;
+}
+.prose-report p {
+  @apply my-3 text-[var(--muted)];
+}
+.prose-report strong {
+  @apply text-foreground;
+}
+.prose-report ul {
+  @apply my-3 list-none space-y-2 pl-0 text-[var(--muted)];
+}
+.prose-report ul > li {
+  @apply border-l-2 border-line pl-3;
+}
+.prose-report ol {
+  @apply my-3 list-decimal space-y-2 pl-5 text-[var(--muted)];
+}
+.prose-report a {
+  @apply text-signal underline underline-offset-2;
+}
+.prose-report code {
+  @apply border-2 border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] text-foreground;
+}
+.prose-report blockquote {
+  @apply my-4 border-l-[3px] border-signal pl-4 text-[var(--muted)];
+}
+.prose-report table {
+  @apply my-5 w-full border-collapse text-sm;
+}
+.prose-report th {
+  @apply border-2 border-line bg-surface-2 px-3 py-2 text-left font-mono text-[10px] uppercase tracking-[0.1em] text-muted;
+}
+.prose-report td {
+  @apply border-2 border-line px-3 py-2 align-top text-[var(--muted)];
+}
+.prose-report hr {
+  @apply my-7 border-0;
+  height: 2px;
+  background: var(--edge);
 }
